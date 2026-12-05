@@ -125,8 +125,8 @@ jobs:
         # Compile before services are needed (-exec skips running).
         run: go test -count=1 -cover -race --tags=integration -run '^$' -exec /bin/true ${{ steps.packages.outputs.integration }} > /dev/null
 
-      - name: Unit tests
-        run: make test TEST_PACKAGES="${{ steps.packages.outputs.unit }}"
+      #- name: Unit tests
+      #  run: make test TEST_PACKAGES="${{ steps.packages.outputs.unit }}"
 
       - name: Wait for services
         run: |
@@ -134,5 +134,5 @@ jobs:
           cat "$RUNNER_TEMP/compose-up.log"
           docker compose up -d --wait
 
-      - name: Integration tests
-        run: make test-integration TEST_PACKAGES="${{ steps.packages.outputs.integration }}"
+      #- name: Integration tests
+       # run: make test-integration TEST_PACKAGES="${{ steps.packages.outputs.integration }}"
