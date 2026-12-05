@@ -3,6 +3,7 @@ package rawdevice
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -10,6 +11,36 @@ import (
 
 	"github.com/rs/zerolog/log"
 )
+
+// stringOrNumber accepts either a JSON string or a JSON number and stores
+// it as a Go string. Used so that client code can send device_id as
+// a plain integer (e.g. 12345) as well as a quoted string ("12345").
+type stringOrNumber string
+
+func (s *stringOrNumber) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 {
+		return errors.New("empty device_id")
+	}
+	// 1. 先尝试字符串
+	var str string
+	if err := json.Unmarshal(data, &str); err == nil {
+		*s = stringOrNumber(str)
+		return nil
+	}
+	// 2. 再尝试整数（首选，避免 float 精度问题）
+	var i int64
+	if err := json.Unmarshal(data, &i); err == nil {
+		*s = stringOrNumber(strconv.FormatInt(i, 10))
+		return nil
+	}
+	// 3. 最后尝试浮点数，FormatFloat 用 'f' -1 去掉多余的 .000
+	var f float64
+	if err := json.Unmarshal(data, &f); err == nil {
+		*s = stringOrNumber(strconv.FormatFloat(f, 'f', -1, 64))
+		return nil
+	}
+	return errors.New("device_id must be a string or number")
+}
 
 const closeWaitExtra = time.Second
 
@@ -161,6 +192,23 @@ func (c *connection) handleFrame(messageType int, data []byte) bool {
 	}
 }
 
+// 解析JSON数据并提取device_id，允许字符串或数字两种 JSON 类型。
+func (c *connection) getDeviceIDFromFirstMessage(data []byte) (string, error) {
+	var result struct {
+		DeviceID stringOrNumber `json:"device_id"`
+		Param    struct {
+			DeviceID stringOrNumber `json:"device_id"`
+		} `json:"param"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		return "", err
+	}
+	if result.DeviceID != "" {
+		return string(result.DeviceID), nil
+	}
+	return string(result.Param.DeviceID), nil
+}
+
 // handleFirstMessage publishes the first device message as the authentication
 // request. The device payload is not inspected beyond JSON validity.
 func (c *connection) handleFirstMessage(data []byte) bool {
@@ -171,7 +219,19 @@ func (c *connection) handleFirstMessage(data []byte) bool {
 	if !c.session.markAuthenticating() {
 		return true
 	}
-	envelope := encodeUpstream("", c.id, "", websocket.TextMessage, data)
+	eventID, err := newEventID()
+	if err != nil {
+		log.Error().Err(err).Str("connection_id", c.id).Msg("error generating raw device event id")
+		c.mgr.counters.publishErrors.Add(1)
+		return true
+	}
+	deviceID, err := c.getDeviceIDFromFirstMessage(data)
+	if deviceID == "" || err != nil {
+		log.Error().Err(err).Str("connection_id", c.id).Msg("error get device id from data")
+		c.mgr.counters.publishErrors.Add(1)
+		return true
+	}
+	envelope := encodeUpstream(eventID, c.id, deviceID, websocket.TextMessage, data)
 	if _, err := c.publisher.Publish(c.cfg.AuthChannel, envelope); err != nil {
 		log.Warn().
 			Err(err).
