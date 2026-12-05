@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/centrifugal/centrifuge"
+	"github.com/rs/zerolog/log"
 )
 
 // publisher publishes messages into the broker. *centrifuge.Node implements it.
@@ -31,32 +32,36 @@ type publicationSink interface {
 // callbacks never contend on the manager lock, and are surfaced through stats
 // for tests and (in M4) Prometheus.
 type managerCounters struct {
-	droppedMessages      atomic.Int64
-	authSuccess          atomic.Int64
-	authFailure          atomic.Int64
-	invalidAuthResponses atomic.Int64
-	authTimeouts         atomic.Int64
-	replaced             atomic.Int64
-	commandsDelivered    atomic.Int64
-	commandsDropped      atomic.Int64
-	upstreamPublished    atomic.Int64
-	publishErrors        atomic.Int64
-	subscribeErrors      atomic.Int64
+	droppedMessages        atomic.Int64
+	authSuccess            atomic.Int64
+	authFailure            atomic.Int64
+	invalidAuthResponses   atomic.Int64
+	authTimeouts           atomic.Int64
+	replaced               atomic.Int64
+	commandsDelivered      atomic.Int64
+	commandsDropped        atomic.Int64
+	upstreamPublished      atomic.Int64
+	publishErrors          atomic.Int64
+	aggregatePublished     atomic.Int64
+	aggregatePublishErrors atomic.Int64
+	subscribeErrors        atomic.Int64
 }
 
 // managerStats is a snapshot of managerCounters.
 type managerStats struct {
-	DroppedMessages      int64
-	AuthSuccess          int64
-	AuthFailure          int64
-	InvalidAuthResponses int64
-	AuthTimeouts         int64
-	Replaced             int64
-	CommandsDelivered    int64
-	CommandsDropped      int64
-	UpstreamPublished    int64
-	PublishErrors        int64
-	SubscribeErrors      int64
+	DroppedMessages        int64
+	AuthSuccess            int64
+	AuthFailure            int64
+	InvalidAuthResponses   int64
+	AuthTimeouts           int64
+	Replaced               int64
+	CommandsDelivered      int64
+	CommandsDropped        int64
+	UpstreamPublished      int64
+	PublishErrors          int64
+	AggregatePublished     int64
+	AggregatePublishErrors int64
+	SubscribeErrors        int64
 }
 
 // manager tracks live raw device connections and enforces connection limits.
@@ -272,17 +277,19 @@ func (m *manager) connectionCounts() (total int, unauthenticated int) {
 
 func (m *manager) stats() managerStats {
 	return managerStats{
-		DroppedMessages:      m.counters.droppedMessages.Load(),
-		AuthSuccess:          m.counters.authSuccess.Load(),
-		AuthFailure:          m.counters.authFailure.Load(),
-		InvalidAuthResponses: m.counters.invalidAuthResponses.Load(),
-		AuthTimeouts:         m.counters.authTimeouts.Load(),
-		Replaced:             m.counters.replaced.Load(),
-		CommandsDelivered:    m.counters.commandsDelivered.Load(),
-		CommandsDropped:      m.counters.commandsDropped.Load(),
-		UpstreamPublished:    m.counters.upstreamPublished.Load(),
-		PublishErrors:        m.counters.publishErrors.Load(),
-		SubscribeErrors:      m.counters.subscribeErrors.Load(),
+		DroppedMessages:        m.counters.droppedMessages.Load(),
+		AuthSuccess:            m.counters.authSuccess.Load(),
+		AuthFailure:            m.counters.authFailure.Load(),
+		InvalidAuthResponses:   m.counters.invalidAuthResponses.Load(),
+		AuthTimeouts:           m.counters.authTimeouts.Load(),
+		Replaced:               m.counters.replaced.Load(),
+		CommandsDelivered:      m.counters.commandsDelivered.Load(),
+		CommandsDropped:        m.counters.commandsDropped.Load(),
+		UpstreamPublished:      m.counters.upstreamPublished.Load(),
+		PublishErrors:          m.counters.publishErrors.Load(),
+		AggregatePublished:     m.counters.aggregatePublished.Load(),
+		AggregatePublishErrors: m.counters.aggregatePublishErrors.Load(),
+		SubscribeErrors:        m.counters.subscribeErrors.Load(),
 	}
 }
 
@@ -301,6 +308,10 @@ func (m *manager) Dispatch(channel string, data []byte) {
 }
 
 func (m *manager) dispatchAuthResponse(channel string, data []byte) {
+	log.Debug().
+		Str("data", string(data)).
+		Str("channel", channel).
+		Msg("raw device authentication response received")
 	env, err := decodeAuthResponse(data)
 	if err != nil {
 		m.counters.invalidAuthResponses.Add(1)

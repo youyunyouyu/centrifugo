@@ -3,6 +3,7 @@ package rawdevice
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -10,6 +11,36 @@ import (
 
 	"github.com/rs/zerolog/log"
 )
+
+// stringOrNumber accepts either a JSON string or a JSON number and stores
+// it as a Go string. Used so that client code can send device_id as
+// a plain integer (e.g. 12345) as well as a quoted string ("12345").
+type stringOrNumber string
+
+func (s *stringOrNumber) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 {
+		return errors.New("empty device_id")
+	}
+	// 1. 先尝试字符串
+	var str string
+	if err := json.Unmarshal(data, &str); err == nil {
+		*s = stringOrNumber(str)
+		return nil
+	}
+	// 2. 再尝试整数（首选，避免 float 精度问题）
+	var i int64
+	if err := json.Unmarshal(data, &i); err == nil {
+		*s = stringOrNumber(strconv.FormatInt(i, 10))
+		return nil
+	}
+	// 3. 最后尝试浮点数，FormatFloat 用 'f' -1 去掉多余的 .000
+	var f float64
+	if err := json.Unmarshal(data, &f); err == nil {
+		*s = stringOrNumber(strconv.FormatFloat(f, 'f', -1, 64))
+		return nil
+	}
+	return errors.New("device_id must be a string or number")
+}
 
 const closeWaitExtra = time.Second
 
@@ -95,7 +126,7 @@ func (c *connection) run() {
 	}
 	log.Debug().Str("connection_id", c.id).Str("remote_addr", c.remoteAddr).Msg("raw device connection established")
 	for {
-		_ = c.ws.SetReadDeadline(time.Now().Add(c.cfg.ReadTimeout))
+		_ = c.ws.SetReadDeadline(time.Now().Add(c.effectiveReadDeadline()))
 		messageType, data, err := c.ws.ReadMessage()
 		if err != nil {
 			c.close(readCloseReason(err))
@@ -117,6 +148,14 @@ func readCloseReason(err error) closeReason {
 
 // handleFrame returns false when the read loop must stop.
 func (c *connection) handleFrame(messageType int, data []byte) bool {
+	log.Debug().
+		Str("connection_id", c.id).
+		Str("remote_addr", c.remoteAddr).
+		Int("message_type", messageType).
+		Int("message_size", len(data)).
+		Str("session_state", c.session.stateValue().String()).
+		Msg("raw device message received")
+
 	switch messageType {
 	case websocket.TextMessage:
 	case websocket.BinaryMessage:
@@ -153,6 +192,23 @@ func (c *connection) handleFrame(messageType int, data []byte) bool {
 	}
 }
 
+// 解析JSON数据并提取device_id，允许字符串或数字两种 JSON 类型。
+func (c *connection) getDeviceIDFromFirstMessage(data []byte) (string, error) {
+	var result struct {
+		DeviceID stringOrNumber `json:"device_id"`
+		Param    struct {
+			DeviceID stringOrNumber `json:"device_id"`
+		} `json:"param"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		return "", err
+	}
+	if result.DeviceID != "" {
+		return string(result.DeviceID), nil
+	}
+	return string(result.Param.DeviceID), nil
+}
+
 // handleFirstMessage publishes the first device message as the authentication
 // request. The device payload is not inspected beyond JSON validity.
 func (c *connection) handleFirstMessage(data []byte) bool {
@@ -163,11 +219,31 @@ func (c *connection) handleFirstMessage(data []byte) bool {
 	if !c.session.markAuthenticating() {
 		return true
 	}
-	envelope := encodeUpstream(c.id, "", websocket.TextMessage, data)
+	eventID, err := newEventID()
+	if err != nil {
+		log.Error().Err(err).Str("connection_id", c.id).Msg("error generating raw device event id")
+		c.mgr.counters.publishErrors.Add(1)
+		return true
+	}
+	deviceID, err := c.getDeviceIDFromFirstMessage(data)
+	if deviceID == "" || err != nil {
+		log.Error().Err(err).Str("connection_id", c.id).Msg("error get device id from data")
+		c.mgr.counters.publishErrors.Add(1)
+		return true
+	}
+	envelope := encodeUpstream(eventID, c.id, deviceID, websocket.TextMessage, data)
 	if _, err := c.publisher.Publish(c.cfg.AuthChannel, envelope); err != nil {
-		log.Warn().Err(err).Str("connection_id", c.id).Msg("error publishing raw device auth request")
+		log.Warn().
+			Err(err).
+			Str("connection_id", c.id).
+			Str("channel", c.cfg.AuthChannel).
+			Msg("error publishing raw device auth request")
 		c.mgr.counters.publishErrors.Add(1)
 	} else {
+		log.Debug().
+			Str("connection_id", c.id).
+			Str("channel", c.cfg.AuthChannel).
+			Msg("raw device auth request published")
 		metricsMessage("upstream")
 	}
 	return true
@@ -184,13 +260,32 @@ func (c *connection) handleAuthenticatedMessage(data []byte) bool {
 		c.close(closeReasonInvalidEnvelope)
 		return false
 	}
-	envelope := encodeUpstream(c.id, deviceID, websocket.TextMessage, data)
-	if _, err := c.publisher.Publish(c.cfg.eventChannel(deviceID), envelope); err != nil {
-		log.Warn().Err(err).Str("connection_id", c.id).Str("device_id", deviceID).Msg("error publishing raw device event")
+	eventID, err := newEventID()
+	if err != nil {
+		log.Error().Err(err).Str("connection_id", c.id).Str("device_id", deviceID).Msg("error generating raw device event id")
+		c.mgr.counters.publishErrors.Add(1)
+		return true
+	}
+	envelope := encodeUpstream(eventID, c.id, deviceID, websocket.TextMessage, data)
+	eventChannel := c.cfg.eventChannel(deviceID)
+	if _, err := c.publisher.Publish(eventChannel, envelope); err != nil {
+		log.Warn().Err(err).Str("connection_id", c.id).Str("device_id", deviceID).
+			Str("event_id", eventID).Str("channel", eventChannel).Msg("error publishing raw device event")
 		c.mgr.counters.publishErrors.Add(1)
 	} else {
 		c.mgr.counters.upstreamPublished.Add(1)
 		metricsMessage("upstream")
+	}
+	if c.cfg.AggregateChannel != "" {
+		if _, err := c.publisher.Publish(c.cfg.AggregateChannel, envelope); err != nil {
+			log.Warn().Err(err).Str("connection_id", c.id).Str("device_id", deviceID).
+				Str("event_id", eventID).Str("channel", c.cfg.AggregateChannel).Msg("error publishing raw device aggregate event")
+			c.mgr.counters.aggregatePublishErrors.Add(1)
+			metricsAggregatePublish("error")
+		} else {
+			c.mgr.counters.aggregatePublished.Add(1)
+			metricsAggregatePublish("success")
+		}
 	}
 	return true
 }
@@ -449,6 +544,32 @@ func (c *connection) armPongTimer() {
 	c.timerMu.Unlock()
 }
 
+// effectiveReadDeadline returns a duration suitable for SetReadDeadline on
+// the underlying WebSocket. It ensures the IdleTimeout timer gets a chance to
+// fire first instead of being trumped by a shorter ReadTimeout.
+//
+// When PingInterval is enabled, the deadline covers one full ping cycle so the
+// pong handler can reset it. When ping is disabled, the deadline is at least
+// IdleTimeout + grace — any read failure (e.g. the peer died mid-idle) still
+// breaks the read loop, but a merely silent idle connection falls through to
+// the IdleTimeout timer as intended. ReadTimeout is always respected if it is
+// larger than the computed floor.
+func (c *connection) effectiveReadDeadline() time.Duration {
+	const grace = 10 * time.Second
+	if c.cfg.PingInterval > 0 {
+		pingBased := c.cfg.PingInterval + c.cfg.PongTimeout + 5*time.Second
+		if pingBased > c.cfg.ReadTimeout {
+			return pingBased
+		}
+		return c.cfg.ReadTimeout
+	}
+	idleBased := c.cfg.IdleTimeout + grace
+	if idleBased > c.cfg.ReadTimeout {
+		return idleBased
+	}
+	return c.cfg.ReadTimeout
+}
+
 // handlePong runs in the reader goroutine when a pong frame arrives. It clears
 // the pending pong deadline and extends both the read deadline and the idle
 // timer so a responsive peer is not closed by read/idle timeouts.
@@ -459,7 +580,7 @@ func (c *connection) handlePong() {
 		c.pongTimer = nil
 	}
 	c.timerMu.Unlock()
-	_ = c.ws.SetReadDeadline(time.Now().Add(c.cfg.ReadTimeout))
+	_ = c.ws.SetReadDeadline(time.Now().Add(c.effectiveReadDeadline()))
 	c.touchIdle()
 }
 
