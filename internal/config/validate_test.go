@@ -31,7 +31,7 @@ func TestValidateRawDevice(t *testing.T) {
 		require.Equal(t, "$device:", c.RawDevice.EventChannelPrefix)
 		require.Equal(t, ":cmd", c.RawDevice.CommandChannelSuffix)
 		require.Equal(t, "$connection:", c.RawDevice.ConnectionResponsePrefix)
-		require.Equal(t, "$device:events", c.RawDevice.AggregateChannel)
+		require.Equal(t, "$device:event", c.RawDevice.AggregateChannel)
 		require.Empty(t, c.RawDevice.AllowedOrigins)
 		require.NoError(t, c.Validate())
 	})

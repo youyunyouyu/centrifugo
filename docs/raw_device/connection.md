@@ -745,10 +745,10 @@ c.ws.WriteMessage(
 | `$device:auth`              | 设备 → PHP | 设备认证请求   |
 | `$device:{id}:event`        | 设备 → PHP | 设备业务事件   |
 | `$device:{id}:cmd`          | PHP → 设备 | 服务端下发命令  |
-| `$device:events`            | 设备 → 下游 Consumer | 所有已认证设备业务事件汇总（默认，可配置） |
+| `$device:event`            | 设备 → 下游 Consumer | 所有已认证设备业务事件汇总（默认，可配置） |
 | `$connection:{id}:response` | PHP → 设备 | 认证结果专属响应 |
 
-该汇总频道由 `raw_device.aggregate_channel` 配置，默认 `$device:events`。
+该汇总频道由 `raw_device.aggregate_channel` 配置，默认 `$device:event`。
 
 注意：最后一项虽然是 PHP → 设备的逻辑方向，但实际是 PHP 发布到 Centrifugo，由对应设备连接的 Raw Handler 接收。
 
@@ -791,7 +791,7 @@ $device::cmd
 ```json
 "raw_device": {
   "enabled": true,
-  "aggregate_channel": "$device:events"
+  "aggregate_channel": "$device:event"
 }
 ```
 
@@ -799,7 +799,7 @@ $device::cmd
 - 双发布流程：`handleAuthenticatedMessage` 只编码一次 Envelope，先发布设备专属频道，再发布汇总频道，两个频道消息字节完全一致（包括 `event_id`）。
 - 可靠性边界：两次发布相互独立，允许部分成功；失败分别记录日志（包含 `connection_id`、`device_id`、`event_id`、`channel`，不打印完整 payload）与指标 `raw_device_aggregate_publish_total{result}`；不实现事务性发布、自动重试或补偿；普通 PUB/SUB 可能丢消息，不能宣称零丢失。
 - 订阅权限：汇总频道必须位于 `channel.private_prefix`（默认 `$`）下，启动时校验；非法（公开频道、私有前缀为空、与 `auth_channel` 相同、匹配 `{EventChannelPrefix}{device_id}{CommandChannelSuffix}`）将启动失败。
-- Queue Consumer 接入：使用独立的 Centrifugo 客户端身份与订阅 Token；连接 Token 的 `sub` 为 Consumer 身份，订阅 Token 的 channel 声明为 `$device:events` 且 user 必须与连接 Token 的 `sub` 一致；namespace `device`（私有前缀剥离后的前缀）必须已在 `channel.namespaces` 中配置。普通设备不走 Centrifugo Client Protocol，无法订阅该频道。
+- Queue Consumer 接入：使用独立的 Centrifugo 客户端身份与订阅 Token；连接 Token 的 `sub` 为 Consumer 身份，订阅 Token 的 channel 声明为 `$device:event` 且 user 必须与连接 Token 的 `sub` 一致；namespace `device`（私有前缀剥离后的前缀）必须已在 `channel.namespaces` 中配置。普通设备不走 Centrifugo Client Protocol，无法订阅该频道。
 - 部署建议：第一阶段建议只运行一个 Consumer 实例，避免同一条 `event_id` 被多个实例重复处理；关键业务需在后续阶段评估 Redis Streams/Outbox 等持久化桥接。
 
 ## **八、一个关键技术问题：为什么需要 Broker Decorator？**

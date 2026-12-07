@@ -21,7 +21,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	for _, ch := range []string{"$device:events", "device:events", "$device:auth"} {
+	for _, ch := range []string{"$device:event", "device:events", "$device:auth"} {
 		ns, rest, opts, ok, err := c.ChannelOptions(ch)
 		fmt.Printf("%s => ns=%q rest=%q ok=%v err=%v allow_subscribe_for_client=%v\n", ch, ns, rest, ok, err, opts.SubscribeForClient)
 	}

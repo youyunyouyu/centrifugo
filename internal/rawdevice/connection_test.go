@@ -25,7 +25,7 @@ func testConfig() Config {
 		EventChannelPrefix:       "$device:",
 		CommandChannelSuffix:     ":cmd",
 		ConnectionResponsePrefix: "$connection:",
-		AggregateChannel:         "$device:events",
+		AggregateChannel:         "$device:event",
 	}
 }
 

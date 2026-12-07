@@ -107,5 +107,5 @@ Centrifugo 原生客户端
 
 - 使用 Centrifugo Client Protocol。
 - 使用连接 Token 认证 Consumer 身份。
-- 需要订阅 `$device:events`。
+- 需要订阅 `$device:event`。
 - 目前项目设计文档规定使用独立订阅 Token。

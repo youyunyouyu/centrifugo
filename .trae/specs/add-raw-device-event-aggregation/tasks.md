@@ -7,7 +7,7 @@
   - [x] SubTask 1.4: 更新 `envelope_test.go` 与 `contract_test.go` 中逐字节断言：认证请求 Envelope 不变，已认证事件 Envelope 增加 `event_id` 且 payload 字节保持不变。
 
 - [x] Task 2: 汇总频道配置与双发布：实现 `raw_device.aggregate_channel` 配置、默认值和双发布逻辑。
-  - [x] SubTask 2.1: 在 `internal/configtypes/types.go` 的 `RawDevice` 增加 `AggregateChannel`（mapstructure `aggregate_channel`，默认 `$device:events`，含 doc 说明空值关闭）；在 `internal/rawdevice/config.go` 的 `Config` 与 `configFromTypes` 中映射并校验（允许空值；非空时禁止 `*`、空白，且不得匹配命令频道命名规则）。
+  - [x] SubTask 2.1: 在 `internal/configtypes/types.go` 的 `RawDevice` 增加 `AggregateChannel`（mapstructure `aggregate_channel`，默认 `$device:event`，含 doc 说明空值关闭）；在 `internal/rawdevice/config.go` 的 `Config` 与 `configFromTypes` 中映射并校验（允许空值；非空时禁止 `*`、空白，且不得匹配命令频道命名规则）。
   - [x] SubTask 2.2: 在 `internal/config/validate.go` 的 `validateRawDevice` 中补充与 `configFromTypes` 一致的 `aggregate_channel` 校验，避免配置包与运行时行为不一致。
   - [x] SubTask 2.3: 在 `internal/rawdevice/connection.go` 的 `handleAuthenticatedMessage` 中改为一次编码、两次发布：先设备专属频道，再汇总频道（仅当配置非空）；分别更新成功/失败计数与日志，日志包含 `connection_id`、`device_id`、`event_id`、`channel`。
   - [x] SubTask 2.4: 在 `internal/rawdevice/manager.go` 的计数器中新增汇总发布成功/失败计数并暴露到 `managerStats`。
@@ -27,8 +27,8 @@
   - [x] SubTask 5.3: 执行 `gofmt`、`go vet`、`go test ./internal/rawdevice/... ./internal/config/...`，记录结果；若环境缺少 Redis 等外部依赖，明确说明跳过的测试。
 
 - [x] Task 6: 更新配置与部署文档。
-  - [x] SubTask 6.1: 更新 `docs/raw_device/connection.md`：频道汇总表增加 `$device:events`，新增汇总频道章节说明 Envelope 字段、`aggregate_channel` 配置、空值关闭、部分发布失败语义。
-  - [x] SubTask 6.2: 补充部署说明：Queue Consumer 使用独立客户端身份与订阅 Token（channel 声明 `$device:events`，user 与连接 Token 一致），namespace `device` 必须已配置；第一阶段单 Consumer 实例；普通 PUB/SUB 可能丢消息，不可宣称零丢失。
+  - [x] SubTask 6.1: 更新 `docs/raw_device/connection.md`：频道汇总表增加 `$device:event`，新增汇总频道章节说明 Envelope 字段、`aggregate_channel` 配置、空值关闭、部分发布失败语义。
+  - [x] SubTask 6.2: 补充部署说明：Queue Consumer 使用独立客户端身份与订阅 Token（channel 声明 `$device:event`，user 与连接 Token 一致），namespace `device` 必须已配置；第一阶段单 Consumer 实例；普通 PUB/SUB 可能丢消息，不可宣称零丢失。
 
 # Task Dependencies
 

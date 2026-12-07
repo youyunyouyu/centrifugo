@@ -189,7 +189,7 @@ func TestContractAuthenticatedEventDualPublished(t *testing.T) {
 	eventData := env.sink.waitForChannelCount(t, env.cfg.eventChannel("394"), 1, 2*time.Second)
 	aggregateData := env.sink.waitForChannelCount(t, env.cfg.AggregateChannel, 1, 2*time.Second)
 
-	require.Equal(t, "$device:events", env.cfg.AggregateChannel)
+	require.Equal(t, "$device:event", env.cfg.AggregateChannel)
 	require.Equal(t, string(eventData), string(aggregateData))
 
 	eventEnvelope, err := decodeEnvelope(eventData)

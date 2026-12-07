@@ -25,7 +25,7 @@ func validRawDeviceTypes() configtypes.RawDevice {
 		EventChannelPrefix:            "$device:",
 		CommandChannelSuffix:          ":cmd",
 		ConnectionResponsePrefix:      "$connection:",
-		AggregateChannel:              "$device:events",
+		AggregateChannel:              "$device:event",
 		AllowedOrigins:                []string{"https://example.com"},
 	}
 }
@@ -38,7 +38,7 @@ func TestConfigFromTypes(t *testing.T) {
 	require.Equal(t, 2*time.Second, cfg.ReadTimeout)
 	require.Equal(t, 5*time.Second, cfg.AuthTimeout)
 	require.Equal(t, "$connection:cid:response", cfg.responseChannel("cid"))
-	require.Equal(t, "$device:events", cfg.AggregateChannel)
+	require.Equal(t, "$device:event", cfg.AggregateChannel)
 }
 
 func TestConfigFromTypesAllowsEmptyAggregateChannel(t *testing.T) {

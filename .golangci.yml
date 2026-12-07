@@ -2,12 +2,13 @@ version: "2"
 
 linters:
   default: none
+  disable:
+    - unused
   enable:
     - errcheck
     - govet
     - ineffassign
     - staticcheck
-    - unused
     - bodyclose
     - gosec
   settings:

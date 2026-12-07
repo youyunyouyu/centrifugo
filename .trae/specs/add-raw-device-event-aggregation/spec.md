@@ -9,7 +9,7 @@
 ## What Changes
 
 - 在 Raw Device 上行 Envelope 中新增服务端生成的 `event_id`（UUIDv7），仅用于已认证的业务上行消息，不信任设备提供的任何 ID。
-- 新增 `raw_device.aggregate_channel` 配置，默认 `$device:events`，空字符串可关闭汇总发布，作为独立回滚开关。
+- 新增 `raw_device.aggregate_channel` 配置，默认 `$device:event`，空字符串可关闭汇总发布，作为独立回滚开关。
 - 已认证设备业务消息执行双发布：先发布到原有 `$device:{device_id}:event`，再使用同一份 Envelope 字节发布到汇总频道。
 - 双发布失败相互独立，分别记录日志与指标，不引入事务性发布或重试补偿（与设计文档第 8 章一致）。
 - 启动时校验汇总频道必须位于私有频道前缀（默认 `$`）下，且不能与命令频道等内部频道冲突，从而由 Centrifugo 既有私有频道机制保证只有持有订阅 Token 的 Queue Consumer 才能订阅。
@@ -46,7 +46,7 @@
 1. **event_id 适用范围**：仅已认证设备业务上行消息生成 `event_id`；认证请求、认证响应、下行命令 Envelope 不新增该字段，保持既有契约逐字节兼容。
 2. **event_id 生成方式**：服务端使用 `uuid.NewV7()` 生成，绝不读取或信任设备 payload 中的任何 ID 字段；生成失败时记录错误、计入发布错误并丢弃该条消息。
 3. **双发布实现方式**：同一条已认证消息只构造一次 Envelope 字节，先发布设备专属频道，再发布汇总频道；两个频道收到的字节必须完全一致（包括 `event_id`）。
-4. **汇总频道开关**：配置项为 `raw_device.aggregate_channel`，默认 `$device:events`；设置为空字符串即关闭汇总发布，用于快速回滚。
+4. **汇总频道开关**：配置项为 `raw_device.aggregate_channel`，默认 `$device:event`；设置为空字符串即关闭汇总发布，用于快速回滚。
 5. **可靠性语义**：两次发布相互独立，允许部分成功；分别记录成功/失败日志与指标，不实现事务性发布、持久化桥接或自动补偿（第二阶段再评估 Redis Streams/Outbox）。
 6. **订阅权限**：汇总频道必须位于 `channel.private_prefix`（默认 `$`）下，启动时强制校验；Queue Consumer 使用独立客户端身份与订阅 Token 订阅，设备侧 Raw Handler 不实现 Centrifugo 客户端协议，无法订阅任何业务频道。
 7. **message_type 语义**：保持现有冻结契约（WebSocket 帧类型，文本为 1），不改为设备业务消息类型，避免破坏现有 PHP 消费契约。
