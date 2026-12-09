@@ -6,6 +6,9 @@ build:
 start:
 	centrifugo.exe
 
+serve:
+	centrifugo.exe serve
+
 # 生成永久连接 token
 gentoken:
 	.\centrifugo.exe gentoken -c .\config.json -u dms-server-queue --ttl -1 -q --channels '$$device:auth,$$device:event'

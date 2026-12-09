@@ -31,4 +31,5 @@ const (
 	closeReasonSubscriptionError   closeReason = "subscription_error"
 	closeReasonMessageRateLimit    closeReason = "message_rate_limit"
 	closeReasonPongTimeout         closeReason = "pong_timeout"
+	closeReasonAdminDisconnect     closeReason = "admin_disconnect"
 )

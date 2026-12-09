@@ -27,7 +27,7 @@ func newUpgrader(checkOrigin func(*http.Request) bool) *websocket.Upgrader {
 
 func closeCodeFor(reason closeReason) (int, string) {
 	switch reason {
-	case closeReasonNormal, closeReasonShutdown:
+	case closeReasonNormal, closeReasonShutdown, closeReasonAdminDisconnect:
 		return websocket.CloseNormalClosure, string(reason)
 	case closeReasonReplaced:
 		return closeCodeReplaced, string(reason)

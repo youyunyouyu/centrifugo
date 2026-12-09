@@ -22,6 +22,32 @@ import (
 // RPCHandler allows to handle custom RPC.
 type RPCHandler func(ctx context.Context, params Raw) (Raw, error)
 
+// PresenceProvider supplies additional presence records to be merged into
+// the Admin API "presence" and "presence_stats" results (for example raw
+// device connections that are not registered in the Centrifugo Presence
+// Manager). Providers are registered via Executor.AddPresenceProvider.
+type PresenceProvider interface {
+	Presence(channel string) map[string]*ClientInfo
+}
+
+// DisconnectProvider closes extension-managed connections for Admin API
+// "disconnect" requests. Providers are registered via Executor.AddDisconnectProvider.
+// Session is omitted because raw device connections do not expose a session
+// ID — providers that need it can re-read it from their own data model.
+type DisconnectProvider interface {
+	// Disconnect closes matching connections and returns how many were closed.
+	Disconnect(user, client string, whitelist []string) int
+}
+
+// NodeStatsProvider contributes extension-managed connection counts to the
+// Admin API "info" per-node snapshot. Providers are registered via
+// Executor.AddNodeStatsProvider.
+type NodeStatsProvider interface {
+	// NodeStats returns local connection counts for one node. The returned
+	// values are added (not replaced) to the Centrifugo node counts.
+	NodeStats() (numClients, numUsers, numSubs, numChannels uint32)
+}
+
 // Executor can run API methods.
 type Executor struct {
 	node         *centrifuge.Node
@@ -29,6 +55,13 @@ type Executor struct {
 	config       ExecutorConfig
 	rpcExtension map[string]RPCHandler
 	surveyCaller SurveyCaller
+
+	presenceProvidersMu  sync.RWMutex
+	presenceProviders    []PresenceProvider
+	disconnectProvidersMu sync.RWMutex
+	disconnectProviders   []DisconnectProvider
+	nodeStatsProvidersMu  sync.RWMutex
+	nodeStatsProviders    []NodeStatsProvider
 }
 
 // SurveyCaller can do surveys.
@@ -56,6 +89,43 @@ func NewExecutor(n *centrifuge.Node, cfgContainer *config.Container, surveyCalle
 // SetRPCExtension ...
 func (h *Executor) SetRPCExtension(method string, handler RPCHandler) {
 	h.rpcExtension[method] = handler
+}
+
+// AddPresenceProvider registers an additional presence records provider.
+// The provider is consulted on every presence/presence_stats query to merge
+// in extra records (for example raw device connections). A nil provider is
+// silently ignored.
+func (h *Executor) AddPresenceProvider(provider PresenceProvider) {
+	if provider == nil {
+		return
+	}
+	h.presenceProvidersMu.Lock()
+	defer h.presenceProvidersMu.Unlock()
+	h.presenceProviders = append(h.presenceProviders, provider)
+}
+
+// AddDisconnectProvider registers a provider that can close extension-managed
+// connections for Admin API "disconnect" requests. A nil provider is silently
+// ignored.
+func (h *Executor) AddDisconnectProvider(provider DisconnectProvider) {
+	if provider == nil {
+		return
+	}
+	h.disconnectProvidersMu.Lock()
+	defer h.disconnectProvidersMu.Unlock()
+	h.disconnectProviders = append(h.disconnectProviders, provider)
+}
+
+// AddNodeStatsProvider registers a provider that contributes connection
+// counts to the Admin API "info" per-node snapshot. A nil provider is
+// silently ignored.
+func (h *Executor) AddNodeStatsProvider(provider NodeStatsProvider) {
+	if provider == nil {
+		return
+	}
+	h.nodeStatsProvidersMu.Lock()
+	defer h.nodeStatsProvidersMu.Unlock()
+	h.nodeStatsProviders = append(h.nodeStatsProviders, provider)
 }
 
 func (h *Executor) processCmd(ctx context.Context, cmd *Command, i int, replies []*Reply) {
@@ -565,6 +635,22 @@ func (h *Executor) Disconnect(_ context.Context, cmd *DisconnectRequest) *Discon
 		resp.Error = toAPIErr(err)
 		return resp
 	}
+
+	// Also close extension-managed connections (for example raw device
+	// connections not registered in the Hub) matching the same request.
+	// Session is intentionally skipped — extension providers that need it
+	// can read it from their own data model, while raw devices simply do
+	// not track a session ID.
+	h.disconnectProvidersMu.RLock()
+	providers := append([]DisconnectProvider(nil), h.disconnectProviders...)
+	h.disconnectProvidersMu.RUnlock()
+	for _, provider := range providers {
+		n := provider.Disconnect(user, cmd.Client, cmd.Whitelist)
+		if n > 0 {
+			log.Info().Str("user", user).Int("connections", n).Msg("disconnected raw device connections via provider")
+		}
+	}
+
 	resp.Result = &DisconnectResult{}
 	return resp
 }
@@ -591,6 +677,49 @@ func (h *Executor) Refresh(_ context.Context, cmd *RefreshRequest) *RefreshRespo
 	}
 	resp.Result = &RefreshResult{}
 	return resp
+}
+
+// collectPresence merges records from the node Presence Manager with any
+// extension-provided PresenceProviders. The returned map is safe for both
+// Presence (full map) and PresenceStats (aggregate) callers, so the two
+// API methods always share the exact same data source — no count drift.
+func (h *Executor) collectPresence(ch string) (map[string]*ClientInfo, error) {
+	presence, err := h.node.Presence(ch)
+	if err != nil {
+		return nil, err
+	}
+
+	apiPresence := make(map[string]*ClientInfo, len(presence.Presence))
+	for k, v := range presence.Presence {
+		apiPresence[k] = &ClientInfo{
+			User:     v.UserID,
+			Client:   v.ClientID,
+			ConnInfo: v.ConnInfo,
+			ChanInfo: v.ChanInfo,
+		}
+	}
+
+	// Merge extension-provided presence records (for example raw device
+	// connections that are not registered in the node Presence Manager).
+	h.presenceProvidersMu.RLock()
+	providers := append([]PresenceProvider(nil), h.presenceProviders...)
+	h.presenceProvidersMu.RUnlock()
+	for _, provider := range providers {
+		for k, v := range provider.Presence(ch) {
+			if v == nil {
+				continue
+			}
+			if _, exists := apiPresence[k]; exists {
+				// Node-side record takes precedence when the same connection
+				// ID appears in both sources — this keeps built-in client
+				// metadata intact if ever a collision occurs.
+				continue
+			}
+			apiPresence[k] = v
+		}
+	}
+
+	return apiPresence, nil
 }
 
 // Presence returns response with presence information for channel.
@@ -622,21 +751,11 @@ func (h *Executor) Presence(_ context.Context, cmd *PresenceRequest) *PresenceRe
 		return resp
 	}
 
-	presence, err := h.node.Presence(ch)
+	apiPresence, err := h.collectPresence(ch)
 	if err != nil {
 		log.Error().Err(err).Str("channel", ch).Msg("error getting presence for channel")
 		resp.Error = toAPIErr(err)
 		return resp
-	}
-
-	apiPresence := make(map[string]*ClientInfo, len(presence.Presence))
-	for k, v := range presence.Presence {
-		apiPresence[k] = &ClientInfo{
-			User:     v.UserID,
-			Client:   v.ClientID,
-			ConnInfo: v.ConnInfo,
-			ChanInfo: v.ChanInfo,
-		}
 	}
 
 	resp.Result = &PresenceResult{
@@ -674,16 +793,26 @@ func (h *Executor) PresenceStats(_ context.Context, cmd *PresenceStatsRequest) *
 		return resp
 	}
 
-	stats, err := h.node.PresenceStats(cmd.Channel)
+	apiPresence, err := h.collectPresence(ch)
 	if err != nil {
 		log.Error().Err(err).Str("channel", ch).Msg("error getting presence stats for channel")
 		resp.Error = toAPIErr(err)
 		return resp
 	}
 
+	// num_clients = total merged entries; num_users = distinct user IDs.
+	// Computing both from the merged map guarantees Presence and PresenceStats
+	// always agree on the same data source.
+	users := make(map[string]struct{}, len(apiPresence))
+	for _, info := range apiPresence {
+		if info != nil && info.User != "" {
+			users[info.User] = struct{}{}
+		}
+	}
+
 	resp.Result = &PresenceStatsResult{
-		NumClients: uint32(stats.NumClients),
-		NumUsers:   uint32(stats.NumUsers),
+		NumClients: uint32(len(apiPresence)),
+		NumUsers:   uint32(len(users)),
 	}
 
 	return resp
@@ -826,6 +955,7 @@ func (h *Executor) Info(_ context.Context, _ *InfoRequest) *InfoResponse {
 	}
 
 	nodes := make([]*NodeResult, len(info.Nodes))
+	selfID := h.node.ID()
 	for i, node := range info.Nodes {
 		res := &NodeResult{
 			Uid:         node.UID,
@@ -844,6 +974,25 @@ func (h *Executor) Info(_ context.Context, _ *InfoRequest) *InfoResponse {
 				Items:    node.Metrics.Items,
 			}
 		}
+
+		// Merge extension-provided node stats (for example raw device
+		// connections) into this node's snapshot. Only the local node can
+		// contribute its own extension stats — remote nodes report back
+		// whatever their own survey handler captured, so we must not tamper
+		// with their counts here.
+		if node.UID == selfID {
+			h.nodeStatsProvidersMu.RLock()
+			providers := append([]NodeStatsProvider(nil), h.nodeStatsProviders...)
+			h.nodeStatsProvidersMu.RUnlock()
+			for _, provider := range providers {
+				c, u, s, ch := provider.NodeStats()
+				res.NumClients += c
+				res.NumUsers += u
+				res.NumSubs += s
+				res.NumChannels += ch
+			}
+		}
+
 		nodes[i] = res
 	}
 	resp.Result = &InfoResult{

@@ -74,6 +74,25 @@ func (e *Extension) Setup(c *app.Components) error {
 	if c.Survey != nil {
 		c.Survey.AddChannelProvider(mgr)
 	}
+	// Register the manager as a presence provider on every API Executor so
+	// Admin API "presence" and "presence_stats" queries merge raw device
+	// connections alongside regular client connections. All three executors
+	// (HTTP, GRPC, Consuming) must agree on the same data source.
+	if c.HTTPExecutor != nil {
+		c.HTTPExecutor.AddPresenceProvider(mgr)
+		c.HTTPExecutor.AddDisconnectProvider(mgr)
+		c.HTTPExecutor.AddNodeStatsProvider(mgr)
+	}
+	if c.GRPCExecutor != nil {
+		c.GRPCExecutor.AddPresenceProvider(mgr)
+		c.GRPCExecutor.AddDisconnectProvider(mgr)
+		c.GRPCExecutor.AddNodeStatsProvider(mgr)
+	}
+	if c.ConsumingExecutor != nil {
+		c.ConsumingExecutor.AddPresenceProvider(mgr)
+		c.ConsumingExecutor.AddDisconnectProvider(mgr)
+		c.ConsumingExecutor.AddNodeStatsProvider(mgr)
+	}
 	decorator := newBrokerDecorator(c.Broker, mgr)
 	c.Node.SetBroker(decorator)
 	upgrader := newUpgrader(checkOrigin)

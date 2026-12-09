@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/centrifugal/centrifugo/v6/internal/apiproto"
+
 	"github.com/centrifugal/centrifuge"
 	"github.com/rs/zerolog/log"
 )
@@ -385,6 +387,115 @@ func (m *manager) Channels() map[string]uint32 {
 	for deviceID := range m.byDevice {
 		channel := m.cfg.commandChannel(deviceID)
 		channels[channel]++
+	}
+	return channels
+}
+
+// Presence returns the raw device presence records for the given channel.
+// Only devices subscribed to that specific command channel on this node are
+// included. The map key is the connection ID (matching the Presence map key
+// convention used by the Centrifugo Presence Manager), User is the device ID,
+// and Client is the connection ID. ConnInfo/ChanInfo are left empty because
+// raw devices do not carry those fields.
+//
+// Presence is safe for concurrent use. It is an exported point of integration
+// that satisfies api.PresenceProvider via implicit interface matching — no
+// import of the api package is required from this module.
+func (m *manager) Presence(channel string) map[string]*apiproto.ClientInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	presence := make(map[string]*apiproto.ClientInfo)
+	for deviceID, c := range m.byDevice {
+		if c == nil {
+			continue
+		}
+		if m.cfg.commandChannel(deviceID) != channel {
+			continue
+		}
+		// Guard against a stale byDevice entry that hasn't yet been cleaned
+		// up: only emit records for connections that are still present in
+		// byConn and are authenticated.
+		if current, ok := m.byConn[c.id]; !ok || current != c {
+			continue
+		}
+		if !c.session.isAuthenticated() {
+			continue
+		}
+		presence[c.id] = &apiproto.ClientInfo{
+			User:   deviceID,
+			Client: c.id,
+		}
+	}
+	return presence
+}
+
+// Disconnect closes raw device connections matching the given user (device ID)
+// on this node. If client is non-empty, only the connection with that
+// connection ID is closed. Connections whose connection ID appears in
+// whitelist are kept untouched. Returns the number of connections actually
+// disconnected.
+//
+// Disconnect satisfies api.DisconnectProvider via implicit interface matching.
+func (m *manager) Disconnect(user, client string, whitelist []string) int {
+	m.mu.Lock()
+
+	whitelistSet := make(map[string]struct{}, len(whitelist))
+	for _, id := range whitelist {
+		whitelistSet[id] = struct{}{}
+	}
+
+	var toClose []*connection
+	for deviceID, c := range m.byDevice {
+		if deviceID != user {
+			continue
+		}
+		if c == nil {
+			continue
+		}
+		if client != "" && c.id != client {
+			continue
+		}
+		if _, ok := whitelistSet[c.id]; ok {
+			continue
+		}
+		toClose = append(toClose, c)
+	}
+
+	m.mu.Unlock()
+
+	for _, c := range toClose {
+		c.close(closeReasonAdminDisconnect)
+	}
+	return len(toClose)
+}
+
+// NodeStats returns the raw device contribution to the per-node info snapshot.
+// numClients is every registered connection (including unauthenticated
+// handshakes still in progress); numUsers is the count of distinct
+// authenticated device IDs bound to this node; numSubs equals numUsers
+// because every authenticated device subscribes to exactly one command
+// channel; numChannels is the count of distinct command channels with at
+// least one live device.
+//
+// NodeStats satisfies api.NodeStatsProvider via implicit interface matching.
+func (m *manager) NodeStats() (numClients, numUsers, numSubs, numChannels uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	numClients = uint32(len(m.byConn))
+	numUsers = uint32(len(m.byDevice))
+	numSubs = numUsers
+	numChannels = uint32(len(m.channelsLocked()))
+	return numClients, numUsers, numSubs, numChannels
+}
+
+// channelsLocked returns the set of active command channels holding at least
+// one authenticated device connection. Caller must hold m.mu.
+func (m *manager) channelsLocked() map[string]struct{} {
+	channels := make(map[string]struct{}, len(m.byDevice))
+	for deviceID := range m.byDevice {
+		channels[m.cfg.commandChannel(deviceID)] = struct{}{}
 	}
 	return channels
 }
