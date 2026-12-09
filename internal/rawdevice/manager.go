@@ -367,3 +367,24 @@ func (m *manager) dispatchCommand(deviceID string, data []byte) {
 	m.counters.commandsDropped.Add(1)
 	metricsDropped("command_delivery_failed")
 }
+
+// Channels returns a snapshot of the active raw device command channel
+// subscriptions local to this node. Each currently-bound device contributes 1
+// to its command channel's count, so the value represents the number of live
+// raw device connections subscribed to that channel on this node.
+//
+// Channels is safe for concurrent use and does not require the manager to be
+// registered with any particular survey package — it is an exported point of
+// integration for any caller that wants to observe raw device command
+// channel presence (see survey.ChannelProvider in internal/survey).
+func (m *manager) Channels() map[string]uint32 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	channels := make(map[string]uint32, len(m.byDevice))
+	for deviceID := range m.byDevice {
+		channel := m.cfg.commandChannel(deviceID)
+		channels[channel]++
+	}
+	return channels
+}

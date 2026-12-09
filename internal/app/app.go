@@ -539,6 +539,7 @@ func (a *App) setupHandlers() error {
 		HTTPExecutor:      a.httpAPIExecutor,
 		GRPCExecutor:      a.grpcAPIExecutor,
 		ConsumingExecutor: a.consumingAPIExecutor,
+		Survey:            a.survey,
 		app:               a,
 	}
 	err = eachExtension(a.extensions, func(name string, e Setupper) error {

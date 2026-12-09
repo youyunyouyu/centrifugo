@@ -66,6 +66,14 @@ func (e *Extension) Setup(c *app.Components) error {
 	}
 
 	mgr := newManager(runtimeCfg)
+	// Register the manager as a channel statistics provider so the Admin API
+	// "channels" survey includes raw device command channels alongside regular
+	// client channels. The manager satisfies survey.ChannelProvider via its
+	// Channels() method — no import cycle is introduced here because we simply
+	// hand it to the Caller without the rawdevice package depending on survey.
+	if c.Survey != nil {
+		c.Survey.AddChannelProvider(mgr)
+	}
 	decorator := newBrokerDecorator(c.Broker, mgr)
 	c.Node.SetBroker(decorator)
 	upgrader := newUpgrader(checkOrigin)

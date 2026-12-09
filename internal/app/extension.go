@@ -8,6 +8,7 @@ import (
 	"github.com/centrifugal/centrifugo/v6/internal/api"
 	"github.com/centrifugal/centrifugo/v6/internal/client"
 	"github.com/centrifugal/centrifugo/v6/internal/config"
+	"github.com/centrifugal/centrifugo/v6/internal/survey"
 
 	"github.com/centrifugal/centrifuge"
 )
@@ -55,6 +56,7 @@ type Components struct {
 	HTTPExecutor      *api.Executor
 	GRPCExecutor      *api.Executor
 	ConsumingExecutor *api.Executor
+	Survey            *survey.Caller
 
 	app *App
 }

@@ -3,6 +3,7 @@ package survey
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/centrifugal/centrifugo/v6/internal/apiproto"
 
@@ -14,18 +15,27 @@ import (
 // Handler can handle survey.
 type Handler func(node *centrifuge.Node, data []byte) centrifuge.SurveyReply
 
+// ChannelProvider provides additional channel subscription statistics to be
+// merged into the Admin API "channels" survey (e.g. raw device command
+// channels). Providers are registered via Caller.AddChannelProvider.
+type ChannelProvider interface {
+	Channels() map[string]uint32
+}
+
 type Caller struct {
 	node     *centrifuge.Node
 	handlers map[string]Handler
+
+	providersMu sync.RWMutex
+	providers   []ChannelProvider
 }
 
 func NewCaller(node *centrifuge.Node) *Caller {
 	c := &Caller{
-		node: node,
-		handlers: map[string]Handler{
-			"channels": respondChannelsSurvey,
-		},
+		node:     node,
+		handlers: make(map[string]Handler),
 	}
+	c.handlers["channels"] = c.respondChannelsSurvey
 	c.node.OnSurvey(func(event centrifuge.SurveyEvent, cb centrifuge.SurveyCallback) {
 		h, ok := c.handlers[event.Op]
 		if !ok {
@@ -35,6 +45,19 @@ func NewCaller(node *centrifuge.Node) *Caller {
 		cb(h(c.node, event.Data))
 	})
 	return c
+}
+
+// AddChannelProvider registers an additional channel statistics provider.
+// The provider is consulted on every channels survey reply to merge in extra
+// subscriptions (for example, raw device command channels). A nil provider
+// is silently ignored.
+func (c *Caller) AddChannelProvider(provider ChannelProvider) {
+	if provider == nil {
+		return
+	}
+	c.providersMu.Lock()
+	defer c.providersMu.Unlock()
+	c.providers = append(c.providers, provider)
 }
 
 const (
@@ -83,7 +106,7 @@ func surveyChannels(ctx context.Context, node *centrifuge.Node, cmd *apiproto.Ch
 	return channels, nil
 }
 
-func respondChannelsSurvey(node *centrifuge.Node, params []byte) centrifuge.SurveyReply {
+func (c *Caller) respondChannelsSurvey(node *centrifuge.Node, params []byte) centrifuge.SurveyReply {
 	var req apiproto.ChannelsRequest
 	err := proto.Unmarshal(params, &req)
 	if err != nil {
@@ -97,9 +120,11 @@ func respondChannelsSurvey(node *centrifuge.Node, params []byte) centrifuge.Surv
 			return centrifuge.SurveyReply{Code: InvalidRequest}
 		}
 	}
-	channels := node.Hub().Channels()
-	channelsMap := make(map[string]*apiproto.ChannelInfo, len(channels))
-	for _, ch := range channels {
+
+	channelsMap := make(map[string]*apiproto.ChannelInfo)
+
+	// 1. Regular client channel subscriptions from the node hub.
+	for _, ch := range node.Hub().Channels() {
 		if g != nil && !g.Match(ch) {
 			continue
 		}
@@ -109,6 +134,31 @@ func respondChannelsSurvey(node *centrifuge.Node, params []byte) centrifuge.Surv
 			}
 		}
 	}
+
+	// 2. Merge extension-provided channel statistics (for example raw device
+	// command channels). Multiple providers may contribute counts for the same
+	// logical channel, so we add them up.
+	c.providersMu.RLock()
+	providers := append([]ChannelProvider(nil), c.providers...)
+	c.providersMu.RUnlock()
+
+	for _, provider := range providers {
+		for ch, count := range provider.Channels() {
+			if count == 0 {
+				continue
+			}
+			if g != nil && !g.Match(ch) {
+				continue
+			}
+			info, ok := channelsMap[ch]
+			if !ok {
+				info = &apiproto.ChannelInfo{}
+				channelsMap[ch] = info
+			}
+			info.NumClients += count
+		}
+	}
+
 	data, err := proto.Marshal(&apiproto.ChannelsResult{Channels: channelsMap})
 	if err != nil {
 		return centrifuge.SurveyReply{Code: InternalError}
