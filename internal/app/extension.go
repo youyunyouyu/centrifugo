@@ -21,6 +21,14 @@ type Extension interface {
 	Name() string
 }
 
+// ExtensionMonitorProvider is implemented by extensions that want to expose a
+// monitor data source to the admin web UI. The returned value is opaque —
+// only the admin handler knows how to decode it back to the rawdevice
+// interfaces it depends on.
+type ExtensionMonitorProvider interface {
+	MonitorProvider() any
+}
+
 // LogWriterProvider gives writers receiving every log line. Called before
 // logging is set up; the returned function (may be nil) is called on Close.
 type LogWriterProvider interface {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/centrifugal/centrifugo/v6/internal/apiproto"
+	"github.com/centrifugal/centrifugo/v6/internal/monitorprovider"
 
 	"github.com/centrifugal/centrifuge"
 	"github.com/rs/zerolog/log"
@@ -498,4 +499,90 @@ func (m *manager) channelsLocked() map[string]struct{} {
 		channels[m.cfg.commandChannel(deviceID)] = struct{}{}
 	}
 	return channels
+}
+
+// --- MonitorProvider ---------------------------------------------------------
+// *manager satisfies monitorprovider.MonitorProvider via implicit interface
+// matching — no import of the admin package required here.
+
+// MonitorSummary returns the dashboard counters for the admin monitor.
+//
+// TotalConnections: every connection currently registered in byConn (i.e.
+//	 every accepted WebSocket handshake, including those still authenticating).
+// AuthenticatedDevices: distinct device IDs currently bound (the size of
+//	 byDevice — every binding was previously validated so the connection is
+//	 registered, not removed, and session authenticated).
+// Authenticating: connections whose session state is Authenticating.
+// AuthFailureTotal: cumulative auth failures since process start.
+func (m *manager) MonitorSummary() monitorprovider.MonitorSummary {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var authPending int
+	for _, c := range m.byConn {
+		if c.session.stateValue() == sessionStateAuthenticating {
+			authPending++
+		}
+	}
+	return monitorprovider.MonitorSummary{
+		TotalConnections:     int64(len(m.byConn)),
+		AuthenticatedDevices: int64(len(m.byDevice)),
+		Authenticating:       int64(authPending),
+		AuthFailureTotal:     m.counters.authFailure.Load(),
+	}
+}
+
+// ListConnections returns a snapshot of every currently registered connection.
+func (m *manager) ListConnections() []monitorprovider.ConnectionSnapshot {
+	m.mu.Lock()
+	conns := make([]*connection, 0, len(m.byConn))
+	for _, c := range m.byConn {
+		conns = append(conns, c)
+	}
+	m.mu.Unlock()
+
+	now := time.Now()
+	snapshots := make([]monitorprovider.ConnectionSnapshot, 0, len(conns))
+	for _, c := range conns {
+		snapshots = append(snapshots, c.snapshot(now))
+	}
+	return snapshots
+}
+
+// GetConnection returns the snapshot for a single connection, or false if the
+// connection is not currently registered.
+func (m *manager) GetConnection(connectionID string) (monitorprovider.ConnectionSnapshot, bool) {
+	m.mu.Lock()
+	c := m.byConn[connectionID]
+	m.mu.Unlock()
+	if c == nil {
+		return monitorprovider.ConnectionSnapshot{}, false
+	}
+	return c.snapshot(time.Now()), true
+}
+
+// snapshot builds the immutable ConnectionSnapshot for c. The connection is
+// assumed to be currently registered.
+func (c *connection) snapshot(now time.Time) monitorprovider.ConnectionSnapshot {
+	snap := monitorprovider.ConnectionSnapshot{
+		ClientID:    c.id,
+		DeviceID:    c.session.deviceID(),
+		State:       c.session.stateValue().String(),
+		RemoteIP:    c.remoteAddr,
+		ConnectedAt: c.connectedAt,
+		Duration:    int64(now.Sub(c.connectedAt).Seconds()),
+	}
+	if n := c.lastUpstreamAt.Load(); n > 0 {
+		t := time.Unix(0, n).UTC()
+		snap.LastUpstreamAt = &t
+	}
+	if n := c.lastDownstreamAt.Load(); n > 0 {
+		t := time.Unix(0, n).UTC()
+		snap.LastDownstreamAt = &t
+	}
+	snap.UpstreamCount = c.upstreamCount.Load()
+	snap.DownstreamCount = c.downstreamCount.Load()
+	snap.UpstreamBytes = c.upstreamBytes.Load()
+	snap.DownstreamBytes = c.downstreamBytes.Load()
+	return snap
 }

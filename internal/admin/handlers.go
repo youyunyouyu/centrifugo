@@ -9,6 +9,7 @@ import (
 	"github.com/centrifugal/centrifugo/v6/internal/api"
 	"github.com/centrifugal/centrifugo/v6/internal/configtypes"
 	"github.com/centrifugal/centrifugo/v6/internal/middleware"
+	"github.com/centrifugal/centrifugo/v6/internal/monitorprovider"
 	"github.com/centrifugal/centrifugo/v6/internal/reverseproxy"
 	"github.com/centrifugal/centrifugo/v6/internal/tools"
 	"github.com/centrifugal/centrifugo/v6/internal/webui"
@@ -25,6 +26,28 @@ type Handler struct {
 	mux    *http.ServeMux
 	node   *centrifuge.Node
 	config configtypes.Admin
+
+	// monitorProvider is optionally wired by the rawdevice extension after
+	// NewHandler returns. If nil (rawdevice disabled) the rawdevice monitor
+	// endpoints return 503.
+	monitor monitorprovider.MonitorProvider
+}
+
+// SetMonitorProvider injects the rawdevice MonitorProvider. The extension
+// returns an opaque value; we type-assert it here to avoid the app package
+// having to import rawdevice. Caller may pass nil (rawdevice disabled).
+func (h *Handler) SetMonitorProvider(v any) {
+	if v == nil {
+		return
+	}
+	if p, ok := v.(monitorprovider.MonitorProvider); ok {
+		h.monitor = p
+	}
+}
+
+// monitorProvider returns the injected provider or nil.
+func (h *Handler) monitorProvider() monitorprovider.MonitorProvider {
+	return h.monitor
 }
 
 // NewHandler creates new Handler. It returns an error when the admin web reverse
@@ -52,6 +75,10 @@ func NewHandler(n *centrifuge.Node, apiExecutor *api.Executor, c Config) (*Handl
 	mux.Handle(prefix+"/admin/api", middleware.Post(h.adminSecureTokenAuth(api.NewHandler(n, apiExecutor, api.Config{
 		MaxRequestBodySize: api.DefaultMaxRequestBodySize,
 	}).OldRoute())))
+
+	// Raw device monitor API — must be registered before the catch-all static
+	// resource handler so that /admin/rawdevice/* requests are preferred.
+	registerRawDeviceRoutes(h, mux, prefix)
 
 	webPrefix := prefix + "/"
 	if c.WebProxyAddress != "" {

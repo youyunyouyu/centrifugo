@@ -356,6 +356,12 @@ func (a *App) Mux(flags HandlerFlag, routes []Route, wtServer *webtransport.Serv
 		if err != nil {
 			return nil, nil, logFatal(err, "error creating admin web reverse proxy")
 		}
+		// Wire in the RawDevice monitor provider if any extension exposes one.
+		for _, ext := range a.extensions {
+			if mp, ok := ext.(ExtensionMonitorProvider); ok {
+				adminHandler.SetMonitorProvider(mp.MonitorProvider())
+			}
+		}
 		handle(adminPrefix+"/", basicChain.Then(adminHandler))
 	}
 

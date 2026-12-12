@@ -36,6 +36,7 @@ require (
 	github.com/quic-go/quic-go v0.64.1 // TODO: v0.65.0 needs webtransport-go with HTTPStream (*Stream, error) support, see internal/middleware/log.go.
 	github.com/quic-go/webtransport-go v0.13.0
 	github.com/rakutentech/jwk-go v1.2.0
+	github.com/rakyll/statik v0.1.8
 	github.com/redis/rueidis v1.0.80
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2

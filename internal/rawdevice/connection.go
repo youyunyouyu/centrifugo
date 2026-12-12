@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/centrifugal/centrifugo/v6/internal/websocket"
@@ -88,26 +89,64 @@ type connection struct {
 	// authMarked and removed are guarded by manager.mu.
 	authMarked bool
 	removed    bool
+
+	// --- monitor stats, accessed atomically by both message processing and
+	// the admin snapshot reader; no lock held on the hot path.
+	connectedAt time.Time
+
+	// lastUpstreamAt holds unix nano timestamp of the last upstream message
+	// that was successfully published (auth + business). 0 means none yet.
+	lastUpstreamAt atomic.Int64
+	// lastDownstreamAt holds unix nano timestamp of the last payload actually
+	// written to the WebSocket. 0 means none yet.
+	lastDownstreamAt atomic.Int64
+
+	upstreamCount   atomic.Int64
+	downstreamCount atomic.Int64
+
+	upstreamBytes   atomic.Int64
+	downstreamBytes atomic.Int64
 }
 
 func newConnection(id string, ws *websocket.Conn, cfg Config, mgr *manager, pub publisher, sub subscriber) *connection {
 	return &connection{
-		id:         id,
-		cfg:        cfg,
-		ws:         ws,
-		remoteAddr: ws.RemoteAddr().String(),
-		mgr:        mgr,
-		publisher:  pub,
-		subscriber: sub,
-		session:    newSession(id),
-		writeCh:    make(chan []byte, cfg.WriteQueueSize),
-		closeCh:    make(chan struct{}),
-		gracefulCh: make(chan struct{}),
-		writerDone: make(chan struct{}),
-		done:       make(chan struct{}),
-		reason:     closeReasonNormal,
-		msgLimiter: newTokenBucket(cfg.MaxUpstreamMessagesPerSecond, cfg.MaxUpstreamMessageBurst, time.Now()),
+		id:          id,
+		cfg:         cfg,
+		ws:          ws,
+		remoteAddr:  ws.RemoteAddr().String(),
+		mgr:         mgr,
+		publisher:   pub,
+		subscriber:  sub,
+		session:     newSession(id),
+		writeCh:     make(chan []byte, cfg.WriteQueueSize),
+		closeCh:     make(chan struct{}),
+		gracefulCh:  make(chan struct{}),
+		writerDone:  make(chan struct{}),
+		done:        make(chan struct{}),
+		reason:      closeReasonNormal,
+		msgLimiter:  newTokenBucket(cfg.MaxUpstreamMessagesPerSecond, cfg.MaxUpstreamMessageBurst, time.Now()),
+		connectedAt: time.Now(),
 	}
+}
+
+// recordUpstream bumps per-connection monitor counters after a successful
+// upstream publish (auth or business message). n is the payload length in
+// bytes as received from the device.
+func (c *connection) recordUpstream(n int) {
+	now := time.Now().UnixNano()
+	c.lastUpstreamAt.Store(now)
+	c.upstreamCount.Add(1)
+	c.upstreamBytes.Add(int64(n))
+}
+
+// recordDownstream bumps per-connection monitor counters after a payload has
+// been actually written to the WebSocket. n is the written payload length in
+// bytes.
+func (c *connection) recordDownstream(n int) {
+	now := time.Now().UnixNano()
+	c.lastDownstreamAt.Store(now)
+	c.downstreamCount.Add(1)
+	c.downstreamBytes.Add(int64(n))
 }
 
 // run blocks until the connection is closed and then cleans it up.
@@ -245,6 +284,7 @@ func (c *connection) handleFirstMessage(data []byte) bool {
 			Str("channel", c.cfg.AuthChannel).
 			Msg("raw device auth request published")
 		metricsMessage("upstream")
+		c.recordUpstream(len(data))
 	}
 	return true
 }
@@ -275,6 +315,7 @@ func (c *connection) handleAuthenticatedMessage(data []byte) bool {
 	} else {
 		c.mgr.counters.upstreamPublished.Add(1)
 		metricsMessage("upstream")
+		c.recordUpstream(len(data))
 	}
 	if c.cfg.AggregateChannel != "" {
 		if _, err := c.publisher.Publish(c.cfg.AggregateChannel, envelope); err != nil {
@@ -593,6 +634,7 @@ func (c *connection) writePayload(payload []byte) bool {
 	}
 	metricsMessage("downstream")
 	c.touchIdle()
+	c.recordDownstream(len(payload))
 	return true
 }
 

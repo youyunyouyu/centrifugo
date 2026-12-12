@@ -9,6 +9,7 @@ import (
 
 	"github.com/centrifugal/centrifugo/v6/internal/app"
 	"github.com/centrifugal/centrifugo/v6/internal/config"
+	"github.com/centrifugal/centrifugo/v6/internal/monitorprovider"
 	"github.com/centrifugal/centrifugo/v6/internal/origin"
 
 	"github.com/rs/zerolog/log"
@@ -31,6 +32,22 @@ func New() *Extension {
 // Name returns the extension name shown in logs and errors.
 func (e *Extension) Name() string {
 	return "raw_device"
+}
+
+// IsEnabled reports whether RawDevice is active after Setup. The admin API
+// uses this to decide whether to expose monitor endpoints or return 503.
+func (e *Extension) IsEnabled() bool {
+	return e.enabled
+}
+
+// MonitorProvider returns the admin monitor provider backed by the raw device
+// manager, or nil when RawDevice is not enabled. The admin handler receives
+// this via SetMonitorProvider and type-asserts it back to monitorprovider.MonitorProvider.
+func (e *Extension) MonitorProvider() any {
+	if !e.enabled {
+		return nil
+	}
+	return monitorprovider.MonitorProvider(e.manager)
 }
 
 // Setup replaces the node broker with the decorator and registers lifecycle
