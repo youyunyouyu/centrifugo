@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/centrifugal/centrifugo/v6/internal/api"
+	"github.com/centrifugal/centrifugo/v6/internal/config"
 	"github.com/centrifugal/centrifugo/v6/internal/configtypes"
 	"github.com/centrifugal/centrifugo/v6/internal/middleware"
 	"github.com/centrifugal/centrifugo/v6/internal/monitorprovider"
@@ -23,9 +24,11 @@ type Config = configtypes.Admin
 
 // Handler handles admin web UI endpoints.
 type Handler struct {
-	mux    *http.ServeMux
-	node   *centrifuge.Node
-	config configtypes.Admin
+	mux          *http.ServeMux
+	node         *centrifuge.Node
+	apiExecutor  *api.Executor
+	cfgContainer *config.Container
+	config       configtypes.Admin
 
 	// monitorProvider is optionally wired by the rawdevice extension after
 	// NewHandler returns. If nil (rawdevice disabled) the rawdevice monitor
@@ -52,10 +55,12 @@ func (h *Handler) monitorProvider() monitorprovider.MonitorProvider {
 
 // NewHandler creates new Handler. It returns an error when the admin web reverse
 // proxy can not be created.
-func NewHandler(n *centrifuge.Node, apiExecutor *api.Executor, c Config) (*Handler, error) {
+func NewHandler(n *centrifuge.Node, apiExecutor *api.Executor, cfgContainer *config.Container, c Config) (*Handler, error) {
 	h := &Handler{
-		node:   n,
-		config: c,
+		node:         n,
+		apiExecutor:  apiExecutor,
+		cfgContainer: cfgContainer,
+		config:       c,
 	}
 	mux := http.NewServeMux()
 	prefix := strings.TrimRight(h.config.HandlerPrefix, "/")

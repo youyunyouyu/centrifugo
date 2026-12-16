@@ -11,7 +11,7 @@
     const container = document.getElementById('counter');
 
     const centrifuge = new Centrifuge("ws://localhost:8000/connection/websocket", {
-      token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJkbXMiLCJpYXQiOjE3OTY4MDA3NjN9.1I_NYZOrJub8Z6Jq1dvWxiH9EX_TLdLwtzjBjKByIGY"
+      token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaGFubmVscyI6WyIkZGV2aWNlOmF1dGgiLCIkZGV2aWNlOmV2ZW50Il0sInN1YiI6Imh0bWwiLCJpYXQiOjE3OTczODkzMTR9.jwtb_yafh91RHFmEkQkUoSlTkAAxsHNMprcEy3VGZdQ"
     });
 
     centrifuge.on('connecting', function (ctx) {
@@ -22,11 +22,13 @@
       console.log(`disconnected: ${ctx.code}, ${ctx.reason}`);
     }).connect();
 
-    const sub = centrifuge.newSubscription("channel");
+    const sub = centrifuge.newSubscription("$device:event");
 
     sub.on('publication', function (ctx) {
       container.innerHTML = ctx.data.value;
       document.title = ctx.data.value;
+
+      console.log(`publication: ${ctx.code}, ${ctx.data.value}`);
     }).on('subscribing', function (ctx) {
       console.log(`subscribing: ${ctx.code}, ${ctx.reason}`);
     }).on('subscribed', function (ctx) {

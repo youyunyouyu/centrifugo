@@ -49,7 +49,7 @@ func newTestHandler(t *testing.T, provider monitorprovider.MonitorProvider, inse
 		cfg.Secret = "secret"
 	}
 	node := &centrifuge.Node{}
-	h, err := NewHandler(node, nil, cfg)
+	h, err := NewHandler(node, nil, nil, cfg)
 	require.NoError(t, err)
 	if provider != nil {
 		h.SetMonitorProvider(provider)

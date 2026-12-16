@@ -1,0 +1,2 @@
+前端项目在：web文件夹，修改后不要直接打包嵌入到centrifugo项目中，而要通过代理转发到centrifugo项目。
+

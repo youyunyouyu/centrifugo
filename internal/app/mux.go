@@ -352,7 +352,7 @@ func (a *App) Mux(flags HandlerFlag, routes []Route, wtServer *webtransport.Serv
 
 	if flags&HandlerAdmin != 0 {
 		adminPrefix := strings.TrimRight(cfg.Admin.HandlerPrefix, "/")
-		adminHandler, err := admin.NewHandler(n, apiExecutor, cfg.Admin)
+		adminHandler, err := admin.NewHandler(n, apiExecutor, cfgContainer, cfg.Admin)
 		if err != nil {
 			return nil, nil, logFatal(err, "error creating admin web reverse proxy")
 		}
