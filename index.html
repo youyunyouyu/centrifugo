@@ -5,21 +5,30 @@
   <meta charset="UTF-8">
   <title>Centrifugo 测试面板</title>
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
       margin: 20px;
       background: #f5f7fa;
       color: #333;
     }
-    h1 { font-size: 20px; margin-bottom: 16px; }
+
+    h1 {
+      font-size: 20px;
+      margin-bottom: 16px;
+    }
+
     .panel {
       background: #fff;
       border-radius: 8px;
       padding: 16px;
       margin-bottom: 16px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
+
     .panel h2 {
       font-size: 14px;
       text-transform: uppercase;
@@ -27,8 +36,16 @@
       margin: 0 0 12px;
       letter-spacing: 0.5px;
     }
-    .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-    input[type="text"], textarea {
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"],
+    textarea {
       flex: 1;
       min-width: 200px;
       padding: 8px 10px;
@@ -37,7 +54,12 @@
       font-size: 14px;
       font-family: monospace;
     }
-    textarea { min-height: 60px; resize: vertical; }
+
+    textarea {
+      min-height: 60px;
+      resize: vertical;
+    }
+
     button {
       padding: 8px 16px;
       border: none;
@@ -47,13 +69,41 @@
       cursor: pointer;
       transition: opacity 0.15s;
     }
-    button:hover:not(:disabled) { opacity: 0.85; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-primary { background: #1677ff; color: #fff; }
-    .btn-danger { background: #ff4d4f; color: #fff; }
-    .btn-success { background: #52c41a; color: #fff; }
-    .btn-default { background: #f0f0f0; color: #333; border: 1px solid #d9d9d9; }
-    .btn-warn { background: #faad14; color: #fff; }
+
+    button:hover:not(:disabled) {
+      opacity: 0.85;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: #1677ff;
+      color: #fff;
+    }
+
+    .btn-danger {
+      background: #ff4d4f;
+      color: #fff;
+    }
+
+    .btn-success {
+      background: #52c41a;
+      color: #fff;
+    }
+
+    .btn-default {
+      background: #f0f0f0;
+      color: #333;
+      border: 1px solid #d9d9d9;
+    }
+
+    .btn-warn {
+      background: #faad14;
+      color: #fff;
+    }
 
     .status-bar {
       display: flex;
@@ -61,21 +111,46 @@
       align-items: center;
       flex-wrap: wrap;
     }
+
     .status-item {
       display: flex;
       align-items: center;
       gap: 6px;
       font-size: 13px;
     }
+
     .dot {
-      width: 10px; height: 10px;
+      width: 10px;
+      height: 10px;
       border-radius: 50%;
       background: #ccc;
     }
-    .dot.connected { background: #52c41a; box-shadow: 0 0 6px #52c41a; }
-    .dot.connecting { background: #faad14; animation: pulse 1s infinite; }
-    .dot.disconnected { background: #ff4d4f; }
-    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    .dot.connected {
+      background: #52c41a;
+      box-shadow: 0 0 6px #52c41a;
+    }
+
+    .dot.connecting {
+      background: #faad14;
+      animation: pulse 1s infinite;
+    }
+
+    .dot.disconnected {
+      background: #ff4d4f;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.4;
+      }
+    }
 
     #log {
       background: #1e1e1e;
@@ -88,12 +163,30 @@
       overflow-y: auto;
       line-height: 1.5;
     }
-    #log .ts { color: #6a9955; }
-    #log .lvl-info { color: #569cd6; }
-    #log .lvl-warn { color: #dcdcaa; }
-    #log .lvl-error { color: #f48771; }
-    #log .lvl-ok { color: #4ec9b0; }
-    #log .lvl-pub { color: #ce9178; }
+
+    #log .ts {
+      color: #6a9955;
+    }
+
+    #log .lvl-info {
+      color: #569cd6;
+    }
+
+    #log .lvl-warn {
+      color: #dcdcaa;
+    }
+
+    #log .lvl-error {
+      color: #f48771;
+    }
+
+    #log .lvl-ok {
+      color: #4ec9b0;
+    }
+
+    #log .lvl-pub {
+      color: #ce9178;
+    }
   </style>
 </head>
 
@@ -121,7 +214,8 @@
       <input type="text" id="wsUrl" value="ws://localhost:8000/connection/websocket" placeholder="WebSocket URL">
     </div>
     <div class="row">
-      <textarea id="token" placeholder="JWT Token (留空为匿名)">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaGFubmVscyI6WyIkZGV2aWNlOmF1dGgiLCIkZGV2aWNlOmV2ZW50Il0sInN1YiI6Imh0bWwiLCJpYXQiOjE3OTczODkzMTR9.jwtb_yafh91RHFmEkQkUoSlTkAAxsHNMprcEy3VGZdQ</textarea>
+      <textarea id="token"
+        placeholder="JWT Token (留空为匿名)">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMDAxIiwiYXVkIjoiZGV2aWNlLWFwaSIsImV4cCI6MTc5ODAxODUxOSwiaWF0IjoxNzk4MDExMzE5LCJpc3MiOiJkbXMtc2VydmVyLWFwaSIsIm1pZCI6IlNKSzYwMDAwMSIsImluZm8iOnsibWlkIjoiU0pLNjAwMDAxIn0sImNoYW5uZWxzIjpbIiRkZXZpY2U6U0pLNjAwMDAxOmNtZCJdfQ.sW5s28ea8K1bNsEeIHPJETugCgUMwQ5mKpqgXbfHL5g</textarea>
     </div>
     <div class="row">
       <button id="btnConnect" class="btn-primary" title="带 JWT token 连接">▶ 连接 (带 token)</button>
@@ -151,7 +245,7 @@
       <input type="text" id="pubChannel" value="$device:event" placeholder="目标频道">
     </div>
     <div class="row">
-      <textarea id="pubData" placeholder="JSON 数据 (e.g. {\"value\":\"hello\"})">{"value":"test-"+Date.now()}</textarea>
+      <textarea id="pubData" placeholder="JSON 数据 (e.g. {\" value\":\"hello\"})">{"value":"test-"+Date.now()}</textarea>
     </div>
     <div class="row">
       <button id="btnPublish" class="btn-primary">📤 发布</button>
@@ -239,7 +333,7 @@
     function doConnect(withToken) {
       if (centrifuge) {
         log('已存在连接实例，先断开再重连', 'warn');
-        try { centrifuge.disconnect(); } catch(e) {}
+        try { centrifuge.disconnect(); } catch (e) { }
         centrifuge = null;
       }
       const url = document.getElementById('wsUrl').value.trim();
@@ -264,7 +358,7 @@
     $btnDisconnect.onclick = () => {
       if (centrifuge) {
         log('手动断开连接...', 'warn');
-        try { centrifuge.disconnect(); } catch(e) {}
+        try { centrifuge.disconnect(); } catch (e) { }
       }
     };
 
@@ -304,7 +398,7 @@
       const sub = subs.get(ch);
       if (sub) {
         log(`手动取消订阅 ${ch}`, 'warn');
-        try { sub.unsubscribe(); } catch(e) {}
+        try { sub.unsubscribe(); } catch (e) { }
         subs.delete(ch);
       } else {
         log(`未订阅 ${ch}`, 'warn');

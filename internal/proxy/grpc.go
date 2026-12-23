@@ -6,10 +6,12 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/centrifugal/centrifugo/v6/internal/clientcontext"
 	"github.com/centrifugal/centrifugo/v6/internal/middleware"
 
+	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -72,6 +74,32 @@ func getDialOpts(name string, p Config) ([]grpc.DialOption, error) {
 	}
 
 	return dialOpts, nil
+}
+
+// dialGRPCBlock dials the GRPC proxy backend and blocks until the connection is
+// established. While still connecting it emits a warning every 3 seconds, so a
+// startup stuck on an unreachable backend is visible in logs.
+func dialGRPCBlock(name, host, endpoint string, dialOpts []grpc.DialOption) (*grpc.ClientConn, error) {
+	type dialResult struct {
+		conn *grpc.ClientConn
+		err  error
+	}
+	resultCh := make(chan dialResult, 1)
+	go func() {
+		conn, err := grpc.Dial(host, append(dialOpts, grpc.WithBlock())...)
+		resultCh <- dialResult{conn: conn, err: err}
+	}()
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case res := <-resultCh:
+			return res.conn, res.err
+		case <-ticker.C:
+			log.Error().Str("proxy", name).Str("endpoint", endpoint).
+				Msg("GRPC proxy backend is not available yet, keep connecting")
+		}
+	}
 }
 
 func grpcRequestContext(ctx context.Context, proxy Config) context.Context {
