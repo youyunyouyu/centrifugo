@@ -1,4 +1,4 @@
-package proxy
+﻿package proxy
 
 import (
 	"context"
@@ -28,7 +28,7 @@ func NewGRPCSharedPollRefreshProxy(name string, p Config) (*GRPCSharedPollRefres
 	if err != nil {
 		return nil, fmt.Errorf("error creating GRPC dial options: %v", err)
 	}
-	conn, err := grpc.NewClient(host, dialOpts...)
+	conn, err := grpc.Dial(host, append(dialOpts, grpc.WithBlock())...)
 	if err != nil {
 		return nil, fmt.Errorf("error connecting to GRPC proxy server: %v", err)
 	}

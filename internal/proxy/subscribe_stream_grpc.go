@@ -1,4 +1,4 @@
-package proxy
+﻿package proxy
 
 import (
 	"context"
@@ -24,7 +24,7 @@ func NewSubscribeStreamProxy(name string, p Config) (*SubscribeStreamProxy, erro
 	if err != nil {
 		return nil, fmt.Errorf("error creating GRPC dial options: %v", err)
 	}
-	conn, err := grpc.NewClient(host, dialOpts...)
+	conn, err := grpc.Dial(host, append(dialOpts, grpc.WithBlock())...)
 	if err != nil {
 		return nil, fmt.Errorf("error connecting to GRPC proxy server: %v", err)
 	}

@@ -1,41 +1,352 @@
-<html>
+<!DOCTYPE html>
+<html lang="zh-CN">
 
 <head>
-  <title>Centrifugo quick start</title>
+  <meta charset="UTF-8">
+  <title>Centrifugo 测试面板</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+      margin: 20px;
+      background: #f5f7fa;
+      color: #333;
+    }
+    h1 { font-size: 20px; margin-bottom: 16px; }
+    .panel {
+      background: #fff;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .panel h2 {
+      font-size: 14px;
+      text-transform: uppercase;
+      color: #888;
+      margin: 0 0 12px;
+      letter-spacing: 0.5px;
+    }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    input[type="text"], textarea {
+      flex: 1;
+      min-width: 200px;
+      padding: 8px 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 14px;
+      font-family: monospace;
+    }
+    textarea { min-height: 60px; resize: vertical; }
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 4px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:hover:not(:disabled) { opacity: 0.85; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: #1677ff; color: #fff; }
+    .btn-danger { background: #ff4d4f; color: #fff; }
+    .btn-success { background: #52c41a; color: #fff; }
+    .btn-default { background: #f0f0f0; color: #333; border: 1px solid #d9d9d9; }
+    .btn-warn { background: #faad14; color: #fff; }
+
+    .status-bar {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .status-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+    }
+    .dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #ccc;
+    }
+    .dot.connected { background: #52c41a; box-shadow: 0 0 6px #52c41a; }
+    .dot.connecting { background: #faad14; animation: pulse 1s infinite; }
+    .dot.disconnected { background: #ff4d4f; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    #log {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12px;
+      padding: 12px;
+      border-radius: 4px;
+      height: 300px;
+      overflow-y: auto;
+      line-height: 1.5;
+    }
+    #log .ts { color: #6a9955; }
+    #log .lvl-info { color: #569cd6; }
+    #log .lvl-warn { color: #dcdcaa; }
+    #log .lvl-error { color: #f48771; }
+    #log .lvl-ok { color: #4ec9b0; }
+    #log .lvl-pub { color: #ce9178; }
+  </style>
 </head>
 
 <body>
-  <div id="counter">-</div>
+  <h1>🔌 Centrifugo 测试面板</h1>
+
+  <!-- 连接状态 -->
+  <div class="panel">
+    <h2>连接状态</h2>
+    <div class="status-bar">
+      <div class="status-item">
+        <div id="connDot" class="dot disconnected"></div>
+        <span id="connStateLabel">disconnected</span>
+      </div>
+      <div class="status-item">Client ID: <code id="clientId">-</code></div>
+      <div class="status-item">User: <code id="userId">-</code></div>
+      <div class="status-item">Transport: <code id="transport">-</code></div>
+    </div>
+  </div>
+
+  <!-- 连接控制 -->
+  <div class="panel">
+    <h2>1. 连接控制</h2>
+    <div class="row">
+      <input type="text" id="wsUrl" value="ws://localhost:8000/connection/websocket" placeholder="WebSocket URL">
+    </div>
+    <div class="row">
+      <textarea id="token" placeholder="JWT Token (留空为匿名)">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaGFubmVscyI6WyIkZGV2aWNlOmF1dGgiLCIkZGV2aWNlOmV2ZW50Il0sInN1YiI6Imh0bWwiLCJpYXQiOjE3OTczODkzMTR9.jwtb_yafh91RHFmEkQkUoSlTkAAxsHNMprcEy3VGZdQ</textarea>
+    </div>
+    <div class="row">
+      <button id="btnConnect" class="btn-primary" title="带 JWT token 连接">▶ 连接 (带 token)</button>
+      <button id="btnConnectAnon" class="btn-primary" title="匿名连接 —— 会触发 connect proxy!">👤 匿名连接 (无 token)</button>
+      <button id="btnDisconnect" class="btn-danger" disabled>■ 断开</button>
+    </div>
+  </div>
+
+  <!-- 订阅控制 -->
+  <div class="panel">
+    <h2>2. 订阅 / 取消订阅</h2>
+    <div class="row">
+      <input type="text" id="channelName" value="$device:event" placeholder="频道名 (e.g. $device:event)">
+    </div>
+    <div class="row">
+      <button id="btnSubscribe" class="btn-success">+ 订阅</button>
+      <button id="btnUnsubscribe" class="btn-warn">- 取消订阅</button>
+      <button id="btnListSubs" class="btn-default">列出订阅</button>
+    </div>
+    <div id="subList" style="margin-top:8px;font-size:13px;"></div>
+  </div>
+
+  <!-- 发布消息 -->
+  <div class="panel">
+    <h2>3. 发布消息（客户端 publish，需 channel 允许）</h2>
+    <div class="row">
+      <input type="text" id="pubChannel" value="$device:event" placeholder="目标频道">
+    </div>
+    <div class="row">
+      <textarea id="pubData" placeholder="JSON 数据 (e.g. {\"value\":\"hello\"})">{"value":"test-"+Date.now()}</textarea>
+    </div>
+    <div class="row">
+      <button id="btnPublish" class="btn-primary">📤 发布</button>
+    </div>
+  </div>
+
+  <!-- 日志 -->
+  <div class="panel">
+    <h2>事件日志</h2>
+    <div class="row" style="justify-content:flex-end;">
+      <button id="btnClearLog" class="btn-default" style="padding:4px 12px;font-size:12px;">清空</button>
+      <button id="btnExportLog" class="btn-default" style="padding:4px 12px;font-size:12px;">导出</button>
+    </div>
+    <div id="log"></div>
+  </div>
+
   <script src="https://unpkg.com/centrifuge@5.4.0/dist/centrifuge.js"></script>
-  <script type="text/javascript">
-    const container = document.getElementById('counter');
+  <script>
+    // ---------- 日志 ----------
+    const $log = document.getElementById('log');
+    function log(msg, level = 'info') {
+      const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      const div = document.createElement('div');
+      div.innerHTML = `<span class="ts">[${ts}]</span> <span class="lvl-${level}">[${level}]</span> ${msg}`;
+      $log.appendChild(div);
+      $log.scrollTop = $log.scrollHeight;
+    }
+    document.getElementById('btnClearLog').onclick = () => $log.innerHTML = '';
+    document.getElementById('btnExportLog').onclick = () => {
+      const text = $log.innerText;
+      const blob = new Blob([text], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'centrifugo-log-' + Date.now() + '.txt';
+      a.click();
+    };
 
-    const centrifuge = new Centrifuge("ws://localhost:8000/connection/websocket", {
-      token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaGFubmVscyI6WyIkZGV2aWNlOmF1dGgiLCIkZGV2aWNlOmV2ZW50Il0sInN1YiI6Imh0bWwiLCJpYXQiOjE3OTczODkzMTR9.jwtb_yafh91RHFmEkQkUoSlTkAAxsHNMprcEy3VGZdQ"
-    });
+    // ---------- 状态 ----------
+    const $connDot = document.getElementById('connDot');
+    const $connStateLabel = document.getElementById('connStateLabel');
+    const $clientId = document.getElementById('clientId');
+    const $userId = document.getElementById('userId');
+    const $transport = document.getElementById('transport');
+    const $btnConnect = document.getElementById('btnConnect');
+    const $btnDisconnect = document.getElementById('btnDisconnect');
 
-    centrifuge.on('connecting', function (ctx) {
-      console.log(`connecting: ${ctx.code}, ${ctx.reason}`);
-    }).on('connected', function (ctx) {
-      console.log(`connected over ${ctx.transport}`);
-    }).on('disconnected', function (ctx) {
-      console.log(`disconnected: ${ctx.code}, ${ctx.reason}`);
-    }).connect();
+    function setConnState(state) {
+      $connDot.className = 'dot ' + state;
+      $connStateLabel.textContent = state;
+      $btnConnect.disabled = (state === 'connecting' || state === 'connected');
+      $btnDisconnect.disabled = (state !== 'connected' && state !== 'connecting');
+    }
 
-    const sub = centrifuge.newSubscription("$device:event");
+    // ---------- Centrifuge 实例 ----------
+    let centrifuge = null;
+    const subs = new Map(); // channel -> subscription
 
-    sub.on('publication', function (ctx) {
-      container.innerHTML = ctx.data.value;
-      document.title = ctx.data.value;
+    function setupListeners() {
+      centrifuge.on('connecting', (ctx) => {
+        setConnState('connecting');
+        log(`connecting: code=${ctx.code}, reason=${ctx.reason}`, 'info');
+      });
+      centrifuge.on('connected', (ctx) => {
+        setConnState('connected');
+        $clientId.textContent = centrifuge.clientID;
+        $userId.textContent = centrifuge.user || '-';
+        $transport.textContent = ctx.transport;
+        log(`✅ connected over ${ctx.transport}, clientID=${centrifuge.clientID}, user=${centrifuge.user || '(anonymous)'}`, 'ok');
+      });
+      centrifuge.on('disconnected', (ctx) => {
+        setConnState('disconnected');
+        $clientId.textContent = '-';
+        $userId.textContent = '-';
+        $transport.textContent = '-';
+        subs.clear();
+        refreshSubList();
+        log(`disconnected: code=${ctx.code}, reason=${ctx.reason}`, 'warn');
+      });
+      centrifuge.on('error', (err) => {
+        log(`❌ error: ${JSON.stringify(err)}`, 'error');
+      });
+    }
 
-      console.log(`publication: ${ctx.code}, ${ctx.data.value}`);
-    }).on('subscribing', function (ctx) {
-      console.log(`subscribing: ${ctx.code}, ${ctx.reason}`);
-    }).on('subscribed', function (ctx) {
-      console.log('subscribed', ctx);
-    }).on('unsubscribed', function (ctx) {
-      console.log(`unsubscribed: ${ctx.code}, ${ctx.reason}`);
-    }).subscribe();
+    // ---------- 连接 / 断开 ----------
+    function doConnect(withToken) {
+      if (centrifuge) {
+        log('已存在连接实例，先断开再重连', 'warn');
+        try { centrifuge.disconnect(); } catch(e) {}
+        centrifuge = null;
+      }
+      const url = document.getElementById('wsUrl').value.trim();
+      const token = withToken ? document.getElementById('token').value.trim() : '';
+      if (!url) { log('请填写 WebSocket URL', 'error'); return; }
+
+      const opts = {};
+      if (token) {
+        opts.token = token;
+        log('🚀 创建连接 → ' + url + ' (带 JWT token)', 'info');
+      } else {
+        log('🚀 创建连接 → ' + url + ' (匿名 ⚠️ 将触发 connect proxy!)', 'info');
+      }
+      centrifuge = new Centrifuge(url, opts);
+      setupListeners();
+      centrifuge.connect();
+    }
+
+    document.getElementById('btnConnect').onclick = () => doConnect(true);
+    document.getElementById('btnConnectAnon').onclick = () => doConnect(false);
+
+    $btnDisconnect.onclick = () => {
+      if (centrifuge) {
+        log('手动断开连接...', 'warn');
+        try { centrifuge.disconnect(); } catch(e) {}
+      }
+    };
+
+    // ---------- 订阅 ----------
+    document.getElementById('btnSubscribe').onclick = () => {
+      if (!centrifuge || centrifuge.state !== 'connected') {
+        log('⚠️ 请先连接再订阅', 'warn');
+        return;
+      }
+      const ch = document.getElementById('channelName').value.trim();
+      if (!ch) { log('请填写频道名', 'error'); return; }
+      if (subs.has(ch)) {
+        log(`已订阅 ${ch}，跳过`, 'warn');
+        return;
+      }
+      const sub = centrifuge.newSubscription(ch);
+      sub.on('publication', (ctx) => {
+        const data = typeof ctx.data === 'string' ? ctx.data : JSON.stringify(ctx.data);
+        log(`📨 publication [${ch}]: ${data}`, 'pub');
+      });
+      sub.on('subscribing', (ctx) => log(`subscribing [${ch}]: code=${ctx.code} reason=${ctx.reason}`, 'info'));
+      sub.on('subscribed', (ctx) => log(`✅ subscribed [${ch}]. recovered=${ctx.recovered}`, 'ok'));
+      sub.on('unsubscribed', (ctx) => {
+        log(`unsubscribed [${ch}]: code=${ctx.code} reason=${ctx.reason}`, 'warn');
+        subs.delete(ch);
+        refreshSubList();
+      });
+      sub.on('error', (err) => log(`❌ sub error [${ch}]: ${JSON.stringify(err)}`, 'error'));
+      subs.set(ch, sub);
+      sub.subscribe();
+      refreshSubList();
+    };
+
+    document.getElementById('btnUnsubscribe').onclick = () => {
+      if (!centrifuge || centrifuge.state !== 'connected') { log('⚠️ 未连接', 'warn'); return; }
+      const ch = document.getElementById('channelName').value.trim();
+      const sub = subs.get(ch);
+      if (sub) {
+        log(`手动取消订阅 ${ch}`, 'warn');
+        try { sub.unsubscribe(); } catch(e) {}
+        subs.delete(ch);
+      } else {
+        log(`未订阅 ${ch}`, 'warn');
+      }
+      refreshSubList();
+    };
+
+    function refreshSubList() {
+      const el = document.getElementById('subList');
+      if (subs.size === 0) { el.innerHTML = '<span style="color:#999;">(无订阅)</span>'; return; }
+      el.innerHTML = '<strong>当前订阅 (' + subs.size + '):</strong> ' +
+        Array.from(subs.keys()).map(ch => `<code>${ch}</code>`).join(' ');
+    }
+    document.getElementById('btnListSubs').onclick = () => refreshSubList();
+
+    // ---------- 发布 ----------
+    document.getElementById('btnPublish').onclick = async () => {
+      if (!centrifuge || centrifuge.state !== 'connected') { log('⚠️ 请先连接', 'warn'); return; }
+      const ch = document.getElementById('pubChannel').value.trim();
+      let raw = document.getElementById('pubData').value.trim();
+      if (!ch) { log('请填写频道', 'error'); return; }
+      // 支持 Date.now() 占位符
+      raw = raw.replace(/Date\.now\(\)/g, Date.now());
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch (e) {
+        data = raw; // 作为纯字符串发送
+      }
+      try {
+        const res = await centrifuge.publish(ch, data);
+        log(`📤 publish OK [${ch}]: seq=${res.offset}, data=${typeof data === 'string' ? data : JSON.stringify(data)}`, 'ok');
+      } catch (err) {
+        log(`❌ publish FAIL [${ch}]: ${JSON.stringify(err)}`, 'error');
+      }
+    };
+
+    // ---------- 自动连接 (可注释掉) ----------
+    // $btnConnect.click();
+    log('页面就绪。点击 "▶ 连接" 开始测试。', 'info');
+    refreshSubList();
+    setConnState('disconnected');
   </script>
 </body>
 
